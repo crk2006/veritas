@@ -946,15 +946,15 @@ async def analyze_audio(file: UploadFile = File(...)):
     chunk_anomalies: List[Dict[str, Any]] = []
     if pipe is not None:
         try:
-            # Sliding 4-second speech chunk voting (skips silent segments so codec noise doesn't flip verdicts!)
-            chunk_len = sr * 4
-            step = sr * 4
+            # Sliding 3-second active-speech chunk voting (skips silent pauses)
+            chunk_len = sr * 3
+            step = sr * 3
             chunk_scores: List[tuple[float, float, float]] = []
-            max_end = min(len(y), sr * 32)
+            max_end = min(len(y), sr * 36)
             for start in range(0, max(1, max_end), step):
                 end = min(max_end, start + chunk_len)
                 seg = y[start:end]
-                if len(seg) < int(sr * 0.8):
+                if len(seg) < int(sr * 1.0):
                     continue
                 rms = float(np.sqrt(np.mean(seg ** 2)))
                 if rms < 0.012:
@@ -970,44 +970,42 @@ async def analyze_audio(file: UploadFile = File(...)):
                 s_sec = round(start / sr, 1)
                 e_sec = round(end / sr, 1)
                 chunk_scores.append((s_sec, e_sec, fake_p))
-                if fake_p >= 0.72:
+                if fake_p >= 0.65:
                     chunk_anomalies.append({
                         "id": f"aa-chunk-{start}",
                         "kind": "phase-discontinuity",
                         "label": f"Flagged Speech Window ({round(fake_p * 100)}%)",
                         "startSec": s_sec,
                         "endSec": e_sec,
-                        "severity": "high" if fake_p >= 0.88 else "medium",
-                        "description": f"Wav2Vec2 chunk score {round(fake_p * 100)}% spoof likelihood (note: lossy WhatsApp/Opus compression can spike isolated windows).",
+                        "severity": "high" if fake_p >= 0.85 else "medium",
+                        "description": f"Wav2Vec2 detected synthetic/spoof acoustic signature ({round(fake_p * 100)}%) in {s_sec:.1f}–{e_sec:.1f}s window.",
                     })
 
             if chunk_scores:
-                vals = sorted(c[2] for c in chunk_scores)
+                vals = [c[2] for c in chunk_scores]
                 mean_score = float(np.mean(vals))
-                fake_chunks = sum(1 for v in vals if v >= 0.65)
+                fake_chunks = sum(1 for v in vals if v >= 0.50)
                 ratio_fake = fake_chunks / len(vals)
-                # Compress isolated codec spikes; flag high only when majority of chunks agree!
-                if ratio_fake >= 0.75:
-                    wav_score = mean_score
-                elif ratio_fake == 0:
-                    wav_score = mean_score
+                if ratio_fake >= 0.50:
+                    # Majority of active speech chunks flagged synthetic -> strong spoof verdict!
+                    wav_score = max(mean_score, min(0.97, 0.56 + ratio_fake * 0.39))
                 else:
-                    # Mixed chunks (common on WhatsApp Opus voice notes) -> damp toward uncertainty
-                    wav_score = mean_score * 0.68
+                    wav_score = mean_score
                 wav_score = round(min(0.99, max(0.01, wav_score)), 3)
                 wav_label = "fake" if wav_score >= 0.5 else "real"
                 wav_finding = (
-                    f"Wav2Vec2 analyzed {len(vals)} active 4s speech chunks: "
-                    f"{fake_chunks}/{len(vals)} flagged spoof (avg {round(mean_score * 100)}%, calibrated {round(wav_score * 100)}%)."
+                    f"Wav2Vec2 analyzed {len(vals)} active 3s speech chunks: "
+                    f"{fake_chunks}/{len(vals)} flagged spoof (chunk avg {round(mean_score * 100)}%, calibrated {round(wav_score * 100)}%)."
                 )
         except Exception as exc:
             wav_finding = f"Wav2Vec2 fallback ({exc})"
 
-    # Combine with real acoustic room-tone evidence
+    # Combine with real acoustic room-tone evidence (neural Wav2Vec2 takes primary weight!)
     if wav_score is not None:
-        # Authentic live mic recordings have continuous room floor (deadZero < 0.005)
         acoustic_anchor = feats["spectralScore"]
-        fused = wav_score * 0.62 + acoustic_anchor * 0.38
+        fused = wav_score * 0.82 + acoustic_anchor * 0.18
+        if wav_score >= 0.72:
+            fused = max(fused, wav_score * 0.94)
         detectors = [
             {
                 "id": "wav2vec2-spoof",
@@ -1015,10 +1013,10 @@ async def analyze_audio(file: UploadFile = File(...)):
                 "shortName": "Wav2Vec2",
                 "category": "neural",
                 "score": wav_score,
-                "weight": 0.62,
+                "weight": 0.82,
                 "latencyMs": max(80, int((time.perf_counter() - t0) * 700)),
                 "status": "alert" if wav_score >= 0.68 else "warning" if wav_score >= 0.42 else "nominal",
-                "description": f"4-second sliding-window speech detector ({AUDIO_MODEL_ID}).",
+                "description": f"3-second sliding-window speech anti-spoof detector ({AUDIO_MODEL_ID}).",
                 "finding": wav_finding,
             },
             {
@@ -1027,7 +1025,7 @@ async def analyze_audio(file: UploadFile = File(...)):
                 "shortName": "STFT Spectrum",
                 "category": "frequency",
                 "score": feats["spectralScore"],
-                "weight": 0.38,
+                "weight": 0.18,
                 "latencyMs": 36,
                 "status": "alert" if feats["spectralScore"] >= 0.68 else "warning" if feats["spectralScore"] >= 0.42 else "nominal",
                 "description": "Evaluates roll-off bandwidth, zero-crossing rate, and dead-zero TTS silence.",
