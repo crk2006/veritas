@@ -430,7 +430,7 @@ h1, h2, h3, h4 {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 104px;
+  padding-bottom: 112px;
 }
 
 .top-bar {
@@ -946,7 +946,7 @@ dialog.glass-dialog::backdrop {
 /* Toast Stack */
 .toast-stack {
   position: fixed;
-  top: 72px;
+  bottom: 84px;
   right: 20px;
   z-index: 80;
   display: flex;

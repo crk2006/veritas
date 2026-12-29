@@ -105,7 +105,7 @@ export const SampleLabView: React.FC<SampleLabViewProps> = ({
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700 }}>Sample Lab &amp; Batch Testing Suite</h1>
           <p className="muted" style={{ margin: '3px 0 0', fontSize: 12.5 }}>
-            {samples.length} curated authentic, synthetic, and compression edge-case specimens across 3 modalities
+            {samples.length} curated authentic, synthetic, and compression edge-case specimens across 4 modalities
           </p>
         </div>
 

@@ -216,7 +216,7 @@ const VeritasApp: React.FC = () => {
         setScanProgress(0);
         pushToast(
           'Text analysis complete',
-          `${(analyzed.syntheticProbability * 100).toFixed(0)}% AI probability (${analyzed.metadata.engineSource === 'neural-backend' ? 'HC3 DistilBERT' : 'NLP Signal Engine'})`,
+          `${(analyzed.syntheticProbability * 100).toFixed(0)}% AI probability (${analyzed.metadata.engineSource === 'neural-backend' ? 'Ensemble + NLP Markers' : 'NLP Signal Engine'})`,
           analyzed.syntheticProbability >= threshold ? 'warning' : 'success'
         );
       }, 200);
