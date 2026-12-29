@@ -49,7 +49,7 @@ const VeritasApp: React.FC = () => {
     models: { imageVit: false, audioWav2Vec2: false, textHc3: false },
     modelIds: {
       image: 'dima806/deepfake_vs_real_image_detection',
-      audio: 'MelodyMachine/Deepfake-audio-detection-V2',
+      audio: 'Gustking/wav2vec2-large-xlsr-deepfake-audio-classification',
       text: 'VSAsteroid/ai-text-detector-hc3',
     },
     version: '2.0.0-local',

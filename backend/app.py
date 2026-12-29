@@ -34,7 +34,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 IMAGE_MODEL_ID = "dima806/deepfake_vs_real_image_detection"
 IMAGE_AI_MODEL_ID = "Ateeqq/ai-vs-human-image-detector"
 IMAGE_SDXL_MODEL_ID = "Organika/sdxl-detector"
-AUDIO_MODEL_ID = "MelodyMachine/Deepfake-audio-detection-V2"
+AUDIO_MODEL_ID = "Gustking/wav2vec2-large-xlsr-deepfake-audio-classification"
 TEXT_MODEL_ID = "fakespot-ai/roberta-base-ai-text-detection-v1"
 TEXT_HC3_MODEL_ID = "Hello-SimpleAI/chatgpt-detector-roberta"
 
@@ -987,14 +987,13 @@ async def analyze_audio(file: UploadFile = File(...)):
                 fake_chunks = sum(1 for v in vals if v >= 0.50)
                 ratio_fake = fake_chunks / len(vals)
                 if ratio_fake >= 0.50:
-                    # Majority of active speech chunks flagged synthetic -> strong spoof verdict!
                     wav_score = max(mean_score, min(0.97, 0.56 + ratio_fake * 0.39))
                 else:
                     wav_score = mean_score
                 wav_score = round(min(0.99, max(0.01, wav_score)), 3)
                 wav_label = "fake" if wav_score >= 0.5 else "real"
                 wav_finding = (
-                    f"Wav2Vec2 analyzed {len(vals)} active 3s speech chunks: "
+                    f"Multilingual XLS-R analyzed {len(vals)} active 3s speech chunks: "
                     f"{fake_chunks}/{len(vals)} flagged spoof (chunk avg {round(mean_score * 100)}%, calibrated {round(wav_score * 100)}%)."
                 )
         except Exception as exc:

@@ -41,7 +41,7 @@ DATASETS_CATALOG = [
         "samplesCount": "121,461 utterances (19 TTS/VC attacks)",
         "license": "Open Data Commons (ODC-By)",
         "description": "Gold-standard speech anti-spoofing benchmark spanning bonafide human voice and 19 neural TTS / voice-conversion pipelines.",
-        "modelPaired": "MelodyMachine/Deepfake-audio-detection-V2",
+        "modelPaired": "Gustking/wav2vec2-large-xlsr-deepfake-audio-classification",
         "huggingfaceId": "SpeechAntiSpoofingBenchmarks/ASVspoof2019_LA",
         "f1Reported": "95.4%",
     },
