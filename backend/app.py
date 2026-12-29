@@ -689,19 +689,16 @@ async def analyze_image(file: UploadFile = File(...)):
         "finding": meta["finding"],
     })
 
-    # 3. Calibrated Consensus Fusion
-    # Note: off-the-shelf SDXL/AI detectors have high false-positive variance on WhatsApp JPEGs;
-    # requiring multi-signal corroboration (OR deterministic watermark/metadata proof!) gives
-    # dramatically cleaner real-world accuracy.
+    # 3. Honest Multi-Model Consensus Fusion (NO single-model hard veto!)
     if neural_scores:
         w_sum = sum(w for _, _, w in neural_scores)
         neural_avg = sum(sc * w for _, sc, w in neural_scores) / w_sum
-        # Classic face-swap ViT has very low FP rate on real phone selfies; blend conservatively
-        # so compressed genuine classroom photos don't flip false-positive unless corroborated.
-        fused = neural_avg * 0.62 + ela["score"] * 0.14 + fft["score"] * 0.12 + meta["score"] * 0.12
-        if vit_score is not None and vit_score < 0.10 and not wm["detected"] and not meta["aiMarkers"]:
-            # Strong authentic face-swap ViT anchor keeps heavily compressed real photos below cutoff
-            fused = min(fused, 0.42)
+        flagged_neural = sum(1 for _, sc, _ in neural_scores if sc >= 0.65)
+        fused = neural_avg * 0.78 + ela["score"] * 0.08 + fft["score"] * 0.07 + meta["score"] * 0.07
+        # 2-of-3 neural majority corroboration -> flag as synthetic without allowing 1 blind model to veto
+        if len(neural_scores) >= 2 and flagged_neural >= 2:
+            fused = max(fused, min(0.92, neural_avg * 0.96 + 0.06))
+        # High-confidence single face-swap ViT hit still triggers
         if vit_score is not None and vit_score >= 0.72:
             fused = max(fused, vit_score * 0.92)
         engine_source = "neural-backend"
