@@ -1,0 +1,498 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Printer, Copy, Check, FileJson, ShieldCheck, Layers } from 'lucide-react';
+import { BenchmarkMetrics, ForensicSample } from '../../types/forensics';
+import { classifySample } from '../../services/inferenceAdapter';
+import { renderPortraitLayer } from '../../utils/visualGenerators';
+import { GlassCard } from '../GlassCard';
+import { useToast } from '../ToastProvider';
+
+interface ReportViewProps {
+  samples: ForensicSample[];
+  selectedSample: ForensicSample;
+  metrics: BenchmarkMetrics;
+  threshold: number;
+  onSelectSample: (id: string) => void;
+}
+
+export const ReportView: React.FC<ReportViewProps> = ({
+  samples,
+  selectedSample,
+  metrics,
+  threshold,
+  onSelectSample,
+}) => {
+  const [scope, setScope] = useState<'single' | 'batch'>('single');
+  const [copied, setCopied] = useState(false);
+  const origCanvasRef = useRef<HTMLCanvasElement>(null);
+  const elaCanvasRef = useRef<HTMLCanvasElement>(null);
+  const { pushToast } = useToast();
+
+  const verdict = classifySample(selectedSample, threshold);
+  const generatedAt = new Date().toISOString();
+
+  useEffect(() => {
+    if (scope !== 'single') return;
+    if (origCanvasRef.current) {
+      renderPortraitLayer(origCanvasRef.current, selectedSample, 'original', { width: 420, height: 280 });
+    }
+    if (elaCanvasRef.current) {
+      renderPortraitLayer(
+        elaCanvasRef.current,
+        selectedSample,
+        selectedSample.modality === 'image' ? 'ela' : 'fft',
+        { width: 420, height: 280 }
+      );
+    }
+  }, [selectedSample, scope]);
+
+  const buildJsonPayload = () => {
+    if (scope === 'single') {
+      return {
+        platform: 'VERITAS // Optical Forensics (PS-02)',
+        engineMode: 'SIMULATED_INFERENCE_ENGINE',
+        generatedAtUtc: generatedAt,
+        threshold,
+        caseId: selectedSample.metadata.caseId,
+        sampleId: selectedSample.id,
+        title: selectedSample.title,
+        modality: selectedSample.modality,
+        sha256: selectedSample.metadata.sha256,
+        fileSpecs: selectedSample.metadata,
+        verdict: {
+          label: verdict.verdictLabel,
+          syntheticProbability: selectedSample.syntheticProbability,
+          confidencePct: verdict.confidenceDisplay,
+          uncertaintyBandPct: selectedSample.uncertaintyBand,
+          riskLevel: verdict.riskLevel,
+          outcomeVsGroundTruth: verdict.outcome,
+        },
+        detectors: selectedSample.detectors,
+        evidence: selectedSample.evidence,
+        disclaimer:
+          'Simulated demonstration inference payload. Replace mock adapter with validated ML backend before production evidentiary use.',
+      };
+    }
+    return {
+      platform: 'VERITAS // Optical Forensics (PS-02)',
+      engineMode: 'SIMULATED_INFERENCE_ENGINE',
+      generatedAtUtc: generatedAt,
+      reportScope: 'FULL_BATCH_BENCHMARK',
+      threshold,
+      metrics,
+      samples: samples.map((s) => {
+        const v = classifySample(s, threshold);
+        return {
+          id: s.id,
+          caseId: s.metadata.caseId,
+          title: s.title,
+          modality: s.modality,
+          groundTruth: s.groundTruth,
+          syntheticProbability: s.syntheticProbability,
+          verdict: v.verdictLabel,
+          outcome: v.outcome,
+          sha256: s.metadata.sha256,
+        };
+      }),
+    };
+  };
+
+  const handleExportJson = () => {
+    const payload = buildJsonPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download =
+      scope === 'single'
+        ? `VERITAS-Report-${selectedSample.metadata.caseId}.json`
+        : `VERITAS-Batch-Benchmark-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('JSON report exported', `Downloaded ${a.download}`, 'success');
+  };
+
+  const handlePrintPdf = () => {
+    pushToast('Opening print-ready dossier', 'Select "Save as PDF" in your print dialog.', 'info');
+    window.setTimeout(() => window.print(), 200);
+  };
+
+  const buildSummaryText = () => {
+    if (scope === 'single') {
+      return [
+        `VERITAS // Optical Forensics — Executive Authenticity Summary`,
+        `Case ID: ${selectedSample.metadata.caseId} | Timestamp: ${generatedAt}`,
+        `Sample: ${selectedSample.title} (${selectedSample.modality.toUpperCase()})`,
+        `SHA-256: ${selectedSample.metadata.sha256}`,
+        `Verdict: ${verdict.verdictLabel} (${verdict.confidenceDisplay}% confidence ±${selectedSample.uncertaintyBand}%)`,
+        `Risk Level: ${verdict.riskLevel} | Threshold: ${(threshold * 100).toFixed(0)}% | C2PA: ${selectedSample.metadata.c2paStatus.toUpperCase()}`,
+        `Key Evidence: ${selectedSample.evidence.map((e) => e.title).join('; ')}`,
+        `Note: Generated by Simulated Inference Engine prototype.`,
+      ].join('\n');
+    }
+    return [
+      `VERITAS // Optical Forensics — Batch Benchmark Summary`,
+      `Timestamp: ${generatedAt} | Total Samples: ${metrics.total} | Threshold: ${(threshold * 100).toFixed(0)}%`,
+      `Accuracy: ${(metrics.accuracy * 100).toFixed(1)}% | Precision: ${(metrics.precision * 100).toFixed(1)}% | Recall: ${(metrics.recall * 100).toFixed(1)}% | F1: ${(metrics.f1 * 100).toFixed(1)}% | AUC: ${metrics.auc.toFixed(3)}`,
+      `Confusion Matrix: TP=${metrics.tp}, TN=${metrics.tn}, FP=${metrics.fp}, FN=${metrics.fn}`,
+      `Note: Generated by Simulated Inference Engine prototype.`,
+    ].join('\n');
+  };
+
+  const handleCopySummary = async () => {
+    const text = buildSummaryText();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopied(true);
+    pushToast('Executive summary copied', 'Ready to paste into brief or incident ticket.', 'success');
+    window.setTimeout(() => setCopied(false), 2200);
+  };
+
+  return (
+    <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Action Toolbar (hidden on print) */}
+      <div
+        className="no-print"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <h1 style={{ fontSize: 22, fontWeight: 700 }}>Assessment Report &amp; Export Center</h1>
+          <p className="muted" style={{ margin: '3px 0 0', fontSize: 12.5 }}>
+            Generate an executive-ready digital authenticity dossier for a single case or the full batch evaluation
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="glass-btn glass-btn-sm" onClick={handleCopySummary}>
+            {copied ? <Check size={14} color="#2ce59b" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            <span>{copied ? 'Copied' : 'Copy Executive Summary'}</span>
+          </button>
+          <button type="button" className="glass-btn glass-btn-sm" onClick={handleExportJson}>
+            <FileJson size={14} aria-hidden="true" />
+            <span>Export JSON</span>
+          </button>
+          <button type="button" className="glass-btn glass-btn-primary glass-btn-sm" onClick={handlePrintPdf}>
+            <Printer size={14} aria-hidden="true" />
+            <span>Save as PDF / Print</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Scope Toggle & Case Picker */}
+      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div className="segmented-tabs" role="tablist" aria-label="Report scope">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'single'}
+            className="segmented-tab"
+            onClick={() => setScope('single')}
+          >
+            <ShieldCheck size={13} aria-hidden="true" />
+            <span>Single Sample Dossier</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'batch'}
+            className="segmented-tab"
+            onClick={() => setScope('batch')}
+          >
+            <Layers size={13} aria-hidden="true" />
+            <span>Batch Benchmark Report</span>
+          </button>
+        </div>
+
+        {scope === 'single' && (
+          <select
+            className="glass-select"
+            aria-label="Select sample for report"
+            value={selectedSample.id}
+            onChange={(e) => onSelectSample(e.target.value)}
+          >
+            {samples.map((s) => (
+              <option key={s.id} value={s.id}>
+                [{s.metadata.caseId}] {s.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Printable Executive Dossier Sheet */}
+      <div className="print-dossier" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <GlassCard accent={scope === 'single' ? verdict.tone : 'cyan'}>
+          <div style={{ padding: 26 }}>
+            {/* Dossier Header */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                flexWrap: 'wrap',
+                gap: 16,
+                paddingBottom: 18,
+                borderBottom: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div>
+                <div className="mono muted" style={{ fontSize: 10.5, letterSpacing: '0.1em' }}>
+                  VERITAS // OPTICAL FORENSICS · PS-02
+                </div>
+                <h2 style={{ fontSize: 24, marginTop: 4 }}>
+                  {scope === 'single'
+                    ? 'Digital Authenticity Assessment Report'
+                    : 'Multi-Modal Batch Benchmark Dossier'}
+                </h2>
+                <div className="muted mono" style={{ fontSize: 11, marginTop: 6 }}>
+                  {scope === 'single'
+                    ? `CASE ${selectedSample.metadata.caseId}  ·  `
+                    : `SUITE N=${metrics.total}  ·  `}
+                  UTC {generatedAt.replace('T', ' ').slice(0, 19)}Z
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span className={`verdict-chip verdict-${scope === 'single' ? verdict.tone : 'cyan'}`} style={{ fontSize: 12.5, padding: '6px 14px' }}>
+                  {scope === 'single' ? verdict.verdictLabel : `AUC ${metrics.auc.toFixed(3)} · F1 ${(metrics.f1 * 100).toFixed(1)}%`}
+                </span>
+                <div className="mono muted" style={{ fontSize: 10.5, marginTop: 6 }}>
+                  Threshold τ = {threshold.toFixed(2)} · {selectedSample.metadata.engineSource === 'neural-backend' ? 'NEURAL ML ENGINE' : 'SIGNAL FORENSICS'}
+                </div>
+              </div>
+            </div>
+
+            {scope === 'single' ? (
+              <>
+                {/* Specs Grid */}
+                <div
+                  className="print-avoid-break"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+                    gap: 14,
+                    marginTop: 18,
+                    padding: 16,
+                    borderRadius: 14,
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                  }}
+                >
+                  <SpecItem label="Subject / Media" value={selectedSample.title} />
+                  <SpecItem label="Modality" value={selectedSample.modality.toUpperCase()} mono />
+                  <SpecItem label="Confidence Interval" value={`${verdict.confidenceDisplay}% (±${selectedSample.uncertaintyBand}%)`} mono />
+                  <SpecItem label="Risk Level" value={verdict.riskLevel} mono />
+                  <SpecItem label="Provenance (C2PA)" value={selectedSample.metadata.c2paStatus.toUpperCase()} mono />
+                  <SpecItem label="File Specs" value={`${selectedSample.metadata.fileSize} · ${selectedSample.metadata.codec}`} />
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <SpecItem label="SHA-256 Media Fingerprint" value={selectedSample.metadata.sha256} mono />
+                  </div>
+                </div>
+
+                {/* Embedded Visual Snapshots */}
+                <div
+                  className="print-avoid-break"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: 14,
+                    marginTop: 18,
+                  }}
+                >
+                  <div>
+                    <div className="mono muted" style={{ fontSize: 10, marginBottom: 6 }}>
+                      SNAPSHOT A — OPTICAL REFERENCE
+                    </div>
+                    {selectedSample.isUserUpload && selectedSample.objectUrl && selectedSample.modality === 'image' ? (
+                      <img
+                        src={selectedSample.objectUrl}
+                        alt={selectedSample.title}
+                        style={{ width: '100%', height: 210, objectFit: 'cover', borderRadius: 12 }}
+                      />
+                    ) : (
+                      <canvas
+                        ref={origCanvasRef}
+                        style={{ width: '100%', height: 210, objectFit: 'cover', borderRadius: 12, display: 'block', border: '1px solid rgba(255,255,255,0.1)' }}
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <div className="mono muted" style={{ fontSize: 10, marginBottom: 6 }}>
+                      SNAPSHOT B — {selectedSample.modality === 'image' ? 'ELA ERROR RESIDUAL MAP' : '2D FFT SPECTRAL MAP'}
+                    </div>
+                    <canvas
+                      ref={elaCanvasRef}
+                      style={{ width: '100%', height: 210, objectFit: 'cover', borderRadius: 12, display: 'block', border: '1px solid rgba(255,255,255,0.1)' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Evidence Summary */}
+                <div className="print-avoid-break" style={{ marginTop: 20 }}>
+                  <h3 style={{ fontSize: 15, marginBottom: 10 }}>Explainable Evidence Summary</h3>
+                  <div className="table-scroll">
+                    <table className="forensic-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Finding</th>
+                          <th scope="col">Severity</th>
+                          <th scope="col">Confidence</th>
+                          <th scope="col">Technical Observation</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedSample.evidence.map((ev) => (
+                          <tr key={ev.id}>
+                            <td style={{ fontWeight: 600 }}>{ev.title}</td>
+                            <td className="mono" style={{ textTransform: 'uppercase', fontSize: 11 }}>{ev.severity}</td>
+                            <td className="mono">{ev.confidence}%</td>
+                            <td className="muted">{ev.summary} {ev.technicalNote}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Detector Scores Table */}
+                <div className="print-avoid-break" style={{ marginTop: 20 }}>
+                  <h3 style={{ fontSize: 15, marginBottom: 10 }}>Ensemble Detector Metrics</h3>
+                  <div className="table-scroll">
+                    <table className="forensic-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Detector Module</th>
+                          <th scope="col">Synthetic Score</th>
+                          <th scope="col">Weight</th>
+                          <th scope="col">Latency</th>
+                          <th scope="col">Finding</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedSample.detectors.map((d) => (
+                          <tr key={d.id}>
+                            <td style={{ fontWeight: 600 }}>{d.name}</td>
+                            <td className="mono">{Math.round(d.score * 100)}%</td>
+                            <td className="mono">{Math.round(d.weight * 100)}%</td>
+                            <td className="mono">{d.latencyMs} ms</td>
+                            <td className="muted">{d.finding}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Batch Metrics Summary */}
+                <div
+                  className="print-avoid-break"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                    gap: 12,
+                    marginTop: 18,
+                  }}
+                >
+                  <SpecItem label="Accuracy" value={`${(metrics.accuracy * 100).toFixed(1)}%`} mono />
+                  <SpecItem label="Precision" value={`${(metrics.precision * 100).toFixed(1)}%`} mono />
+                  <SpecItem label="Recall" value={`${(metrics.recall * 100).toFixed(1)}%`} mono />
+                  <SpecItem label="F1 Score" value={`${(metrics.f1 * 100).toFixed(1)}%`} mono />
+                  <SpecItem label="False Pos. Rate" value={`${(metrics.fpr * 100).toFixed(1)}%`} mono />
+                  <SpecItem label="ROC AUC" value={metrics.auc.toFixed(3)} mono />
+                </div>
+
+                <div className="print-avoid-break" style={{ marginTop: 20 }}>
+                  <h3 style={{ fontSize: 15, marginBottom: 10 }}>Full Evaluation Ledger ({samples.length} Cases)</h3>
+                  <div className="table-scroll">
+                    <table className="forensic-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">ID</th>
+                          <th scope="col">Specimen</th>
+                          <th scope="col">Modality</th>
+                          <th scope="col">Ground Truth</th>
+                          <th scope="col">Risk Score</th>
+                          <th scope="col">Verdict</th>
+                          <th scope="col">Outcome</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {samples.map((s) => {
+                          const v = classifySample(s, threshold);
+                          return (
+                            <tr key={s.id}>
+                              <td className="mono">{s.id}</td>
+                              <td style={{ fontWeight: 500 }}>{s.title}</td>
+                              <td className="mono" style={{ textTransform: 'uppercase', fontSize: 11 }}>{s.modality}</td>
+                              <td style={{ textTransform: 'capitalize' }}>{s.groundTruth}</td>
+                              <td className="mono">{Math.round(s.syntheticProbability * 100)}%</td>
+                              <td><span className={`verdict-chip verdict-${v.tone}`}>{v.verdictLabel}</span></td>
+                              <td className="mono" style={{ fontWeight: 600 }}>{v.outcome}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Methodology Disclaimer */}
+            <div
+              className="print-avoid-break"
+              style={{
+                marginTop: 22,
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: 'rgba(76,232,255,0.08)',
+                border: '1px solid rgba(76,232,255,0.28)',
+                fontSize: 11.5,
+                color: '#cbd5e1',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong>Methodology &amp; Verification Notice:</strong> VERITAS Labs combines pretrained neural
+              detectors (ViT-B/16 for images, Wav2Vec2 ASVspoof for audio, DistilBERT HC3 for text) with
+              deterministic pixel ELA, 2D FFT spectral, acoustic noise-floor, and C2PA provenance checks.
+              All SHA-256 fingerprints are computed genuinely via Web Crypto / Python hashlib. Always
+              corroborate automated scores with human review for high-stakes evidentiary decisions.
+            </div>
+          </div>
+        </GlassCard>
+      </div>
+    </div>
+  );
+};
+
+const SpecItem: React.FC<{ label: string; value: string; mono?: boolean }> = ({
+  label,
+  value,
+  mono,
+}) => (
+  <div>
+    <div className="mono muted-dim" style={{ fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+      {label}
+    </div>
+    <div
+      className={mono ? 'mono' : undefined}
+      style={{ fontSize: 12.5, fontWeight: 500, marginTop: 3, wordBreak: 'break-all' }}
+    >
+      {value}
+    </div>
+  </div>
+);

@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build output
+dist/
+dist-ssr/
+*.local
+
+# Python backend virtualenv & caches
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Personal local test media (do not commit private photos or voice notes)
+WhatsApp Image*
+audio/
+video/
+images/
+media/
+*.ogg
+*.opus
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.mp4
+*.webm
+*.mov
