@@ -361,7 +361,7 @@ const VeritasApp: React.FC = () => {
                 boxShadow: backendHealth.connected ? '0 0 8px #2ce59b' : '0 0 8px #4ce8ff',
               }}
             />
-            <span>{backendHealth.connected ? 'LIVE ML ENSEMBLE (3× Image + Wav2Vec2 + HC3)' : 'LOCAL SIGNAL ENGINE'}</span>
+            <span>{backendHealth.connected ? 'LIVE ML ENSEMBLE (3× Image + Wav2Vec2 + 2× RoBERTa)' : 'LOCAL SIGNAL ENGINE'}</span>
           </button>
           <span className="glass-pill mono" style={{ fontSize: 10.5 }}>
             τ = {threshold.toFixed(2)}

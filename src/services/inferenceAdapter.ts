@@ -176,15 +176,15 @@ export async function analyzeFileHybrid(file: File, modality: Modality): Promise
   const caseId = `VRT-2026-U${String(Math.floor(100 + Math.random() * 899))}`;
   const sampleId = `USR-${caseId.slice(-3)}`;
 
-  // 1) Try REAL Python FastAPI neural backend for image or audio
-  if (modality === 'image' || modality === 'audio') {
+  // 1) Try REAL Python FastAPI neural backend for image, audio, or video
+  if (modality === 'image' || modality === 'audio' || modality === 'video') {
     try {
       const form = new FormData();
       form.append('file', file);
       const res = await fetch(`${BACKEND_URL}/api/analyze/${modality}`, {
         method: 'POST',
         body: form,
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       });
       if (res.ok) {
         const data = await res.json();
@@ -200,9 +200,11 @@ export async function analyzeFileHybrid(file: File, modality: Modality): Promise
           syntheticVerdictType:
             modality === 'audio'
               ? 'Synthetic Voice Clone'
-              : data.syntheticProbability >= 0.72
-                ? 'AI-Generated Image'
-                : 'Manipulated / Spliced',
+              : modality === 'video'
+                ? 'Face-Swap Deepfake'
+                : data.syntheticProbability >= 0.72
+                  ? 'AI-Generated Image'
+                  : 'Manipulated / Spliced',
           latencyMs: data.latencyMs ?? 240,
           isUserUpload: true,
           objectUrl,
@@ -210,12 +212,14 @@ export async function analyzeFileHybrid(file: File, modality: Modality): Promise
           realWaveform: data.realWaveform,
           realSpectrogram: data.realSpectrogram,
           audioAnomalies: data.audioAnomalies || [],
+          videoFrames: data.videoFrames,
           detectors: data.detectors,
           evidence: data.evidence,
           metadata: {
             resolution: data.resolution,
             sampleRate: data.sampleRate,
             durationSec: data.durationSec,
+            fps: data.fps,
             codec: data.codec || file.type,
             fileSize: formatFileSize(file.size),
             capturedAt: new Date(file.lastModified || Date.now()).toISOString(),
